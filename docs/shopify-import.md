@@ -86,13 +86,33 @@ connecté » sans appeler Shopify ni charger la base des commandes.
   conservés. Une division inexacte du TTC par la quantité produit deux lignes avec
   des prix unitaires différant d’un centime. La TVA et le TTC doivent se réconcilier
   exactement avec Shopify ; aucune TVA forfaitaire ni correction arbitraire.
-- Seules les transactions `SUCCESS` de type `SALE` ou `CAPTURE` positives créent
-  des paiements `shopify`. Les autorisations et tentatives échouées sont ignorées.
+- Les transactions `SUCCESS` de type `SALE` ou `CAPTURE` positives créent
+  des encaissements `shopify`. Les remboursements partiels `REFUND` confirmés
+  créent des mouvements négatifs liés à leur encaissement d’origine.
+  Les autorisations et tentatives échouées sont ignorées ; un remboursement
+  encore en attente bloque l’import.
   Le montant est brut, avant commission ; la date est `processedAt`, à défaut
   `createdAt`. Les rapports les comptabilisent à cette date historique.
-- Les remboursements, commandes annulées/de test, cartes cadeaux/crédit boutique,
+- Les remboursements partiels d’articles ou de frais de livraison sont importés
+  si les quantités, montants et taxes détaillés se réconcilient exactement avec
+  les totaux courants de Shopify. La facture contient les articles conservés,
+  au montant net après remboursement ; les deux mouvements restent visibles
+  à leurs dates réelles. Aucune réduction commerciale supplémentaire n’est créée.
+  Chaque remboursement doit être relié à une transaction encaissée de cette
+  commande et ne peut dépasser son montant. Un réimport ne crée aucun doublon.
+- Les remboursements intégraux, commandes annulées/de test, cartes cadeaux/crédit boutique,
   devises étrangères, droits de douane, pourboires, frais supplémentaires et données
   non réconciliables sont bloqués explicitement. Aucun avoir automatique.
+
+Un remboursement de montant libre sans détail d’articles/TVA, ou un remplacement
+absent de Shopify, nécessite toujours un rapprochement manuel. Par exemple,
+la commande #1062 a retiré complètement le 128 Go, mais ne contient pas le 64 Go
+livré en échange ; son total courant à zéro ne correspond pas aux 165 CHF
+conservés après un remboursement de 40 CHF. L’import ne déduit pas le remplacement
+à partir d’une note libre. Les remboursements dépassant 50 lignes d’articles ou
+50 lignes de livraison par remboursement sont également refusés explicitement.
+Shopify reste en lecture seule : l’import enregistre des opérations déjà
+effectuées et ne déclenche aucun remboursement.
 
 ## Actualisation et traçabilité
 
@@ -111,8 +131,14 @@ provenance décodée, sans secret. Les anciens reçus WooCommerce restent intact
 L’actualisation compare la facture et la commande à l’empreinte initiale, puis
 vérifie chaque paiement existant. Elle ajoute seulement les transactions absentes
 et actualise le statut de facture. Toute modification/ajout/suppression locale de
-paiement, divergence commerciale, remboursement ou dépassement du solde impose un
+paiement, divergence commerciale ou dépassement du solde impose un
 rapprochement manuel. Elle ne réécrit pas les lignes ni les paiements historiques.
+Les remboursements présents lors de l’import sont vérifiés sans être dupliqués,
+y compris leur lien à l’encaissement d’origine. Un nouveau remboursement qui
+modifie les lignes ou le total d’une facture déjà importée nécessite un
+rapprochement manuel. Les anciens reçus d’encaissement restent compatibles.
+Une commande déjà importée reste accessible par la recherche, même si son état
+Shopify nécessite désormais un rapprochement manuel.
 
 API administrateur : `GET connection`, `GET orders?after=`, `GET search?orderRef=`,
 `POST import { orderRef }`, `POST payments { documentId }`, sous `/api/tools/shopify`.

@@ -13,7 +13,7 @@ async function sync() {
   pending.value = true
   try {
     const result = await $fetch<ShopifyImportResult>('/api/tools/shopify/payments', { method: 'POST', body: { documentId: props.documentId } })
-    toast.add({ title: result.paymentsAdded ? `${result.paymentsAdded} paiement(s) ajouté(s)` : 'Paiements déjà à jour', color: 'success' })
+    toast.add({ title: result.paymentsAdded ? `${result.paymentsAdded} mouvement(s) enregistré(s)` : 'Paiements déjà à jour', color: 'success' })
     emit('refresh')
   } catch (error) {
     const data = error as { data?: { statusMessage?: string } }

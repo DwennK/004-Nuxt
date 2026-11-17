@@ -2,38 +2,38 @@ import { createDossierTables, testDossierContext } from '../fixtures/dossiers'
 import { createClient } from '@libsql/client'
 import { drizzle } from 'drizzle-orm/libsql'
 import { createError } from 'h3'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import type { H3Event } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { persistShopifyOrder, persistShopifyPaymentSync as syncPayments, getShopifyProvenance } from '../../server/utils/shopify/import'
+import { persistShopifyOrder, persistShopifyPaymentSync as syncPayments, getShopifyProvenance, searchShopifyOrder } from '../../server/utils/shopify/import'
+import * as shopifyClient from '../../server/utils/shopify/client'
 import type { PosDatabase } from '../../server/utils/turso'
 import * as turso from '../../server/utils/turso'
 import { getEndOfDaySummary, getReportsOverview } from '../../server/utils/pos/reports'
 import { commercialLineInputSchema } from '../../shared/validation/pos'
-import { importTables, money, orderFixture, unpaidOrder } from '../fixtures/shopify'
+import { importTables, money, orderFixture, partiallyRefundedOrder, unpaidOrder } from '../fixtures/shopify'
 
 const persistShopifyPaymentSync: typeof syncPayments = async (domain, order, id, db) => syncPayments(domain, order, id, db, await testDossierContext(db!, { kind: 'document', id }))
 
 describe('Shopify atomic invoice and payment import', () => {
   let client: ReturnType<typeof createClient>
   let db: PosDatabase
-  let directory: string
   const domain = 'test-pos.myshopify.com'
   beforeEach(async () => {
-    directory = await mkdtemp(join(tmpdir(), 'pos-shopify-'))
-    client = createClient({ url: `file:${join(directory, 'shopify.db')}` })
+    // In-memory SQLite keeps real transactions/triggers without Windows file locks.
+    client = createClient({ url: 'file::memory:' })
     db = drizzle({ client }) as unknown as PosDatabase
     await client.batch(importTables, 'write')
     await client.execute('CREATE TABLE document_credits (id INTEGER PRIMARY KEY, document_id INTEGER, amount INTEGER, created_at TEXT)')
+    const refundMigration = readFileSync(new URL('../../drizzle/20260924131419_payment_refund_ledger/migration.sql', import.meta.url), 'utf8')
+    await client.executeMultiple(refundMigration.slice(refundMigration.indexOf('CREATE TRIGGER payments_validate_insert'), refundMigration.indexOf('CREATE TRIGGER document_credits_validate')))
     await createDossierTables(client)
     vi.stubGlobal('useRuntimeConfig', () => ({ posAllowRuntimeSchemaBootstrap: false }))
     vi.stubGlobal('createError', createError)
     vi.spyOn(turso, 'useDb').mockReturnValue(db)
   })
-  afterEach(async () => {
+  afterEach(() => {
     client.close()
-    await rm(directory, { recursive: true, force: true })
   })
   async function count(table: string) {
     return Number((await client.execute(`SELECT count(*) AS n FROM ${table}`)).rows[0]!.n)
@@ -52,6 +52,79 @@ describe('Shopify atomic invoice and payment import', () => {
     const lines = (await client.execute('SELECT category_hint FROM document_lines')).rows
     expect(lines).toHaveLength(2)
     expect(lines.every(line => line.category_hint === 'device_refurbished')).toBe(true)
+  })
+
+  it('imports a partially refunded order atomically and repeats import/sync without duplicates', async () => {
+    const order = partiallyRefundedOrder()
+    order.transactions.reverse()
+    const first = await persistShopifyOrder(domain, order, db)
+    expect(first.paymentsAdded).toBe(2)
+    expect((await client.execute('SELECT total,tax_amount,status,credited_total FROM documents')).rows[0]).toMatchObject({ total: 10810, tax_amount: 810, status: 'paid', credited_total: 0 })
+    const movements = (await client.execute('SELECT id,kind,original_payment_id,amount,paid_at FROM payments ORDER BY id')).rows
+    expect(movements).toMatchObject([
+      { kind: 'receipt', amount: 21620, original_payment_id: null, paid_at: '2026-08-20T10:00:00Z' },
+      { kind: 'refund', amount: -10810, original_payment_id: movements[0]!.id, paid_at: '2026-08-21T10:00:00Z' }
+    ])
+    expect((await persistShopifyOrder(domain, order, db)).alreadyImported).toBe(true)
+    expect((await persistShopifyPaymentSync(domain, order, first.documentId, db)).paymentsAdded).toBe(0)
+    expect(await count('payments')).toBe(2)
+    expect(await count('document_imports')).toBe(3)
+    expect(await count('document_credits')).toBe(0)
+  })
+
+  it('reports the gross receipt and refund on their respective historical dates', async () => {
+    await client.batch(['CREATE TABLE tickets (id INTEGER PRIMARY KEY, status TEXT, opened_at TEXT, closed_at TEXT)', 'CREATE TABLE catalog_items (id INTEGER PRIMARY KEY, name TEXT)'], 'write')
+    await persistShopifyOrder(domain, partiallyRefundedOrder(), db)
+    const originalDay = await getEndOfDaySummary('2026-08-20')
+    const refundDay = await getEndOfDaySummary('2026-08-21')
+    expect(originalDay.totalPaid).toBe(21620)
+    expect(refundDay.totalPaid).toBe(-10810)
+    expect(refundDay.payments[0]).toMatchObject({ amount: -10810, classification: { allocations: [{ category: 'device_refurbished', amount: 10810 }] } })
+  })
+
+  it('rolls back the receipt, customer, lines, import traces and number when the refund fails', async () => {
+    await client.execute('CREATE TRIGGER fail_refund BEFORE INSERT ON payments WHEN NEW.kind=\'refund\' BEGIN SELECT RAISE(ABORT, \'forced refund failure\'); END')
+    await expect(persistShopifyOrder(domain, partiallyRefundedOrder(), db)).rejects.toThrow()
+    for (const table of ['customers', 'documents', 'document_lines', 'payments', 'document_imports', 'number_sequences']) expect(await count(table)).toBe(0)
+  })
+
+  it('refuses to rewrite an existing invoice when Shopify subsequently refunds an item', async () => {
+    const refunded = partiallyRefundedOrder()
+    const original = structuredClone(refunded)
+    original.refunds = []
+    original.transactions.pop()
+    original.transactionsCount.count = 1
+    original.totalRefundedSet = money('0')
+    original.displayFinancialStatus = 'PAID'
+    original.currentTotalPriceSet = money('216.20')
+    original.currentTotalTaxSet = money('16.20')
+    original.lineItems[0]!.currentQuantity = 2
+    const result = await persistShopifyOrder(domain, original, db)
+    await expect(persistShopifyPaymentSync(domain, refunded, result.documentId, db)).rejects.toMatchObject({ statusCode: 409 })
+    expect((await client.execute('SELECT total FROM documents')).rows[0]!.total).toBe(21620)
+    expect(await count('payments')).toBe(1)
+  })
+
+  it('keeps payment sync compatible with existing receipt metadata', async () => {
+    const result = await persistShopifyOrder(domain, orderFixture(), db)
+    const trace = (await client.execute('SELECT * FROM document_imports WHERE source=\'shopify_payment\'')).rows[0]!
+    const oldReceipt = JSON.parse(String(trace.external_number))
+    delete oldReceipt.kind
+    delete oldReceipt.originalPaymentId
+    await client.execute({ sql: 'UPDATE document_imports SET external_number=? WHERE id=?', args: [JSON.stringify(oldReceipt), trace.id!] })
+    expect((await persistShopifyPaymentSync(domain, orderFixture(), result.documentId, db)).paymentsAdded).toBe(0)
+  })
+
+  it('finds an existing invoice even when the remote order now requires manual reconciliation', async () => {
+    const result = await persistShopifyOrder(domain, orderFixture(), db)
+    const changed = orderFixture()
+    changed.totalRefundedSet = money('40')
+    changed.displayFinancialStatus = 'PARTIALLY_REFUNDED'
+    changed.currentTotalPriceSet = changed.currentTotalTaxSet = money('0')
+    changed.lineItems[0]!.currentQuantity = 0
+    vi.spyOn(shopifyClient, 'connectShopify').mockResolvedValue({ config: { domain, clientId: '', clientSecret: '', accessToken: 'test-token' }, name: 'Test POS', allOrders: true })
+    vi.spyOn(shopifyClient, 'findShopifyOrder').mockResolvedValue(changed)
+    expect(await searchShopifyOrder({} as H3Event, changed.name)).toMatchObject({ documentId: result.documentId, name: changed.name })
   })
 
   it('includes imported refurbished device sales in daily and overview reports on the historical payment date', async () => {

@@ -134,7 +134,12 @@ export const orderQuery = `query ShopifyOrder($id: ID!) {
     lineItems(first: 100) { nodes { ${lineFields} } pageInfo { hasNextPage endCursor } }
     shippingLines(first: 100) { nodes { ${shippingFields} } pageInfo { hasNextPage endCursor } }
     transactionsCount { count precision }
-    transactions { id kind status test gateway formattedGateway createdAt processedAt amountSet { ${moneyFields} } }
+    transactions { id kind status test gateway formattedGateway createdAt processedAt amountSet { ${moneyFields} } parentTransaction { id } }
+    refunds {
+      id note
+      refundLineItems(first: 50) { nodes { lineItem { id } quantity subtotalSet { ${moneyFields} } totalTaxSet { ${moneyFields} } } pageInfo { hasNextPage endCursor } }
+      refundShippingLines(first: 50) { nodes { shippingLine { id } subtotalAmountSet { ${moneyFields} } taxAmountSet { ${moneyFields} } } pageInfo { hasNextPage endCursor } }
+    }
   }
 }`
 export const linePageQuery = `query ShopifyLinePage($id: ID!, $after: String!) { order(id: $id) { updatedAt lineItems(first: 100, after: $after) { nodes { ${lineFields} } pageInfo { hasNextPage endCursor } } } }`

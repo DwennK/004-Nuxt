@@ -14,8 +14,27 @@ export function orderFixture(): ShopifyOrder {
     currentTotalDutiesSet: null, currentTotalAdditionalFeesSet: null, totalTipReceivedSet: money('0.00'),
     lineItems: [{ id: 'gid://shopify/LineItem/1', name: 'Écran iPhone', sku: 'SCREEN-1', quantity: 1, currentQuantity: 1, isGiftCard: false, customAttributes: [], originalTotalSet: money('108.10'), discountAllocations: [], taxLines: [{ rate: 0.081, priceSet: money('8.10') }] }], shippingLines: [],
     transactionsCount: { count: 1, precision: 'EXACT' },
-    transactions: [{ id: 'gid://shopify/OrderTransaction/1', kind: 'SALE', status: 'SUCCESS', test: false, gateway: 'shopify_payments', formattedGateway: 'Shopify Payments', createdAt: date, processedAt: date, amountSet: money('108.10') }]
+    transactions: [{ id: 'gid://shopify/OrderTransaction/1', kind: 'SALE', status: 'SUCCESS', test: false, gateway: 'shopify_payments', formattedGateway: 'Shopify Payments', createdAt: date, processedAt: date, amountSet: money('108.10'), parentTransaction: null }],
+    refunds: []
   }
+}
+
+export function partiallyRefundedOrder(): ShopifyOrder {
+  const order = orderFixture()
+  // Two units originally paid; one returned and refunded in full.
+  Object.assign(order.lineItems[0]!, { quantity: 2, originalTotalSet: money('216.20'), taxLines: [{ rate: 0.081, priceSet: money('16.20') }] })
+  order.totalReceivedSet = money('216.20')
+  order.totalRefundedSet = money('108.10')
+  order.displayFinancialStatus = 'PARTIALLY_REFUNDED'
+  order.transactions[0]!.amountSet = money('216.20')
+  order.transactions.push({ ...order.transactions[0]!, id: 'gid://shopify/OrderTransaction/2', kind: 'REFUND', amountSet: money('108.10'), createdAt: '2026-08-21T10:00:00Z', processedAt: '2026-08-21T10:00:00Z', parentTransaction: { id: order.transactions[0]!.id } })
+  order.transactionsCount.count = 2
+  order.refunds = [{
+    id: 'gid://shopify/Refund/1', note: 'Un écran retourné',
+    refundLineItems: { nodes: [{ lineItem: { id: order.lineItems[0]!.id }, quantity: 1, subtotalSet: money('108.10'), totalTaxSet: money('8.10') }], pageInfo: { hasNextPage: false, endCursor: null } },
+    refundShippingLines: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
+  }]
+  return order
 }
 
 export function unpaidOrder() {

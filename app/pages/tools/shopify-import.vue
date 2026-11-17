@@ -67,7 +67,7 @@ async function importOrder(order: ShopifyOrderSummary) {
   importing.value = order.id
   try {
     const result = await $fetch<ShopifyImportResult>('/api/tools/shopify/import', { method: 'POST', body: { orderRef: order.id } })
-    toast.add({ title: result.alreadyImported ? 'Commande déjà importée' : 'Facture créée', description: `${result.documentNumber} · ${result.paymentsAdded} paiement(s) ajouté(s)`, color: 'success' })
+    toast.add({ title: result.alreadyImported ? 'Commande déjà importée' : 'Facture créée', description: `${result.documentNumber} · ${result.paymentsAdded} mouvement(s) enregistré(s)`, color: 'success' })
     await navigateTo(`/documents/${result.documentId}`)
   } catch (error) {
     toast.add({ title: 'Import impossible', description: message(error), color: 'error' })
@@ -141,6 +141,9 @@ async function importOrder(order: ShopifyOrderSummary) {
           class="py-12"
         />
         <template v-else-if="connection?.configured">
+          <p class="text-xs text-muted">
+            Les remboursements partiels sont inclus lorsque les articles, les frais et la TVA correspondent aux montants remboursés. Aucun remboursement n’est déclenché dans Shopify.
+          </p>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p class="text-sm font-medium text-highlighted">
