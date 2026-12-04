@@ -1,4 +1,24 @@
-import type { DocumentType, PrintProfile } from '../types/pos'
+import type { CustomerRecord, DocumentType, PrintProfile } from '../types/pos'
+import { formatCustomerContactName } from './pos'
+
+export function buildCustomerPrintBlock(customer: CustomerRecord) {
+  const customerContactName = formatCustomerContactName(customer)
+  const customerAddress = [
+    customer.addressLine1,
+    customer.addressLine2,
+    [customer.postalCode, customer.city].filter(Boolean).join(' ').trim()
+  ].filter((line): line is string => Boolean(line))
+
+  const windowLines = [
+    customer.displayName,
+    customerContactName,
+    ...customerAddress,
+    customer.phone,
+    customerAddress.length ? null : customer.email
+  ].filter((line): line is string => Boolean(line))
+
+  return { customerContactName, customerAddress, windowLines }
+}
 
 const documentPrintProfiles: Record<DocumentType, PrintProfile[]> = {
   sav: ['a4'],

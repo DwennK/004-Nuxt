@@ -3,7 +3,8 @@ import { documentTypeLabels, paymentMethodLabels } from '../constants/pos'
 import type { DocumentDetail } from '../types/pos'
 import type { CompanySettingsRecord } from '../types/settings'
 import { isValidSwissQrBillAccount } from './iban'
-import { formatCustomerContactName, formatCurrency, formatDate, isPayableDocumentType } from './pos'
+import { formatCurrency, formatDate, isPayableDocumentType } from './pos'
+import { buildCustomerPrintBlock } from './print'
 import { buildSwissQrBill, type SwissQrBillData } from './qr-bill'
 import { buildTicketIntakePrintModel } from './ticket-print'
 import type { TicketIntakePrintModel } from '../types/print'
@@ -68,14 +69,6 @@ function getCompanyAddress(company: CompanySettingsRecord) {
   ].filter(Boolean) as string[]
 }
 
-function getCustomerAddress(document: DocumentDetail) {
-  return [
-    document.customer.addressLine1,
-    document.customer.addressLine2,
-    [document.customer.postalCode, document.customer.city].filter(Boolean).join(' ').trim() || null
-  ].filter(Boolean) as string[]
-}
-
 function getQrBillNotice(document: DocumentDetail, company: CompanySettingsRecord, qrBill: SwissQrBillData | null, balanceDue: number) {
   if (document.type !== 'invoice' || qrBill || balanceDue <= 0) {
     return null
@@ -102,8 +95,6 @@ export function buildDocumentA4PrintModel(document: DocumentDetail, company: Com
     : null
   const payments = buildDocumentPrintPayments(document)
   const companyAddress = getCompanyAddress(company)
-  const customerAddress = getCustomerAddress(document)
-  const customerContactName = formatCustomerContactName(document.customer)
   const paidAmount = payments.reduce((total, payment) => total + payment.amount, 0)
   const isPayableDocument = document.settlement?.isPayable ?? (isPayableDocumentType(document.type) && document.status !== 'cancelled')
   const balanceDue = document.settlement?.balanceDue ?? (isPayableDocument ? Math.max(document.total - (document.creditedTotal || 0) - paidAmount, 0) : 0)
@@ -158,15 +149,7 @@ export function buildDocumentA4PrintModel(document: DocumentDetail, company: Com
     intake,
     documentTitle: documentTypeLabels[document.type],
     companyAddress,
-    customerAddress,
-    customerContactName,
-    windowLines: [
-      document.customer.displayName,
-      ...(customerContactName ? [customerContactName] : []),
-      ...customerAddress,
-      ...[document.customer.phone].filter(Boolean) as string[],
-      ...(!customerAddress.length ? [document.customer.email].filter(Boolean) as string[] : [])
-    ],
+    ...buildCustomerPrintBlock(document.customer),
     referenceLines: document.type === 'sav'
       ? [document.ticket ? `Dossier ${document.ticket.ticketNumber}` : null, document.relatedDocuments?.find(row => row.id === document.sav?.sourceDocumentId)?.documentNumber].filter(Boolean) as string[]
       : [

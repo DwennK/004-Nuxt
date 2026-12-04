@@ -7,8 +7,8 @@ import { calculateCommercialTotals } from '~~/shared/domain/commercial/money'
 import { ticketStatusLabels, ticketTypeLabels } from '~~/shared/constants/pos'
 import type { PrintProfile, TicketDetail } from '~~/shared/types/pos'
 import type { CompanySettingsRecord } from '~~/shared/types/settings'
-import { getTicketPrintProfiles, printProfileLabels, supportsTicketPrintProfile } from '~~/shared/utils/print'
-import { formatCustomerContactName, formatCurrency, formatDateTime } from '~~/shared/utils/pos'
+import { buildCustomerPrintBlock, getTicketPrintProfiles, printProfileLabels, supportsTicketPrintProfile } from '~~/shared/utils/print'
+import { formatCurrency, formatDateTime } from '~~/shared/utils/pos'
 
 definePageMeta({
   layout: false
@@ -53,20 +53,7 @@ const companyAddress = computed(() => {
   ].filter((line): line is string => Boolean(line))
 })
 
-const customerContactName = computed(() => ticket.value ? formatCustomerContactName(ticket.value.customer) : null)
-
-const customerWindowLines = computed(() => {
-  const customer = ticket.value?.customer
-  if (!customer) return []
-
-  return [
-    customer.displayName,
-    customerContactName.value,
-    customer.addressLine1,
-    customer.addressLine2,
-    [customer.postalCode, customer.city].filter(Boolean).join(' ')
-  ].filter((line): line is string => Boolean(line))
-})
+const customerBlock = computed(() => ticket.value ? buildCustomerPrintBlock(ticket.value.customer) : null)
 
 const lineTotals = computed(() => calculateCommercialTotals(ticket.value?.lines || []))
 const intake = computed(() => ticket.value ? buildTicketIntakePrintModel(ticket.value) : null)
@@ -117,7 +104,7 @@ function printTicket() {
 
     <main class="mx-auto flex max-w-6xl justify-center px-3 py-4 sm:px-6 sm:py-6 print:max-w-none print:px-0 print:py-0">
       <article
-        v-if="ticket && company && canRenderSelectedProfile"
+        v-if="ticket && customerBlock && company && canRenderSelectedProfile"
         :data-print-ready="printReady"
         class="bg-white text-slate-900 shadow-sm ring-1 ring-black/5 print:shadow-none print:ring-0"
         :class="profile === 'a4' ? 'sheet sheet--a4 ticket-sheet--a4 w-full max-w-[210mm] print:max-w-none' : 'thermal-sheet'"
@@ -175,10 +162,7 @@ function printTicket() {
                 Références
               </p>
               <p>{{ ticketTypeLabels[ticket.type] }}</p>
-              <p v-if="ticket.customer.phone">
-                {{ ticket.customer.phone }}
-              </p>
-              <p v-if="ticket.customer.email">
+              <p v-if="customerBlock.customerAddress.length && ticket.customer.email">
                 {{ ticket.customer.email }}
               </p>
             </section>
@@ -188,9 +172,9 @@ function printTicket() {
               </p>
               <div class="invoice-window">
                 <p class="invoice-strong">
-                  {{ customerWindowLines[0] }}
+                  {{ customerBlock.windowLines[0] }}
                 </p>
-                <p v-for="(line, index) in customerWindowLines.slice(1)" :key="index">
+                <p v-for="(line, index) in customerBlock.windowLines.slice(1)" :key="index">
                   {{ line }}
                 </p>
               </div>
@@ -253,8 +237,8 @@ function printTicket() {
           <p class="thermal-strong">
             {{ ticket.customer.displayName }}
           </p>
-          <p v-if="customerContactName">
-            {{ customerContactName }}
+          <p v-if="customerBlock.customerContactName">
+            {{ customerBlock.customerContactName }}
           </p>
           <p v-if="ticket.customer.phone">
             {{ ticket.customer.phone }}
