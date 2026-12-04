@@ -111,8 +111,8 @@ sont nuls, le mouvement reste à catégoriser. Les choix manuels, y compris
 « À catégoriser », sont conservés ; « Reprendre la suggestion automatique »
 réactive le calcul à partir des lignes actuelles. Aucune migration n'est requise.
 
-Les rapports commerciaux « Ventes facturées », les classements clients/articles et
-les répartitions commerciales de Fin de journée utilisent une même source :
+Les rapports de ventes facturées et les classements des clients et des articles
+utilisent les mêmes données de facturation.
 
 - Une facture `issued` ou `paid` compte une fois à sa date d’émission, même impayée.
 - Les devis, commandes, brouillons et factures annulées sont exclus.

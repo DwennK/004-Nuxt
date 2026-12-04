@@ -3,7 +3,6 @@ import DailyReportPrint from '~/components/reports/DailyReportPrint.vue'
 import PaymentCategoryMenu from '~/components/reports/PaymentCategoryMenu.vue'
 import { paymentCategoryLabels } from '~~/shared/types/payment-categories'
 import { summarizePaymentCategories } from '~~/shared/utils/payment-categories'
-import { lineCategoryLabels } from '~~/shared/constants/pos'
 import type { DailySummary } from '~~/shared/types/pos'
 import { businessTimeZone, formatCurrency, formatDateTime, getPaymentMethodLabel, toDateInputValue } from '~~/shared/utils/pos'
 
@@ -25,8 +24,6 @@ const onlyUncategorized = ref(false)
 const uncategorizedCount = computed(() => summary.value?.payments.filter(payment => !payment.classification.allocations.length).length || 0)
 const visiblePayments = computed(() => (summary.value?.payments || []).filter(payment => !onlyUncategorized.value || !payment.classification.allocations.length))
 const cashCategories = computed(() => summarizePaymentCategories(summary.value?.payments || []))
-const categories = computed(() => [...(summary.value?.turnoverByCategory || [])].sort((a, b) => b.total - a.total || (a.category || '').localeCompare(b.category || '')))
-const categoryTotal = computed(() => categories.value.reduce((sum, item) => sum + item.total, 0))
 const unpaidDocuments = computed(() => [...(summary.value?.unpaidDocuments || [])].sort((a, b) => b.balanceDue - a.balanceDue || a.documentNumber.localeCompare(b.documentNumber, 'fr-CH', { numeric: true })))
 const unpaidTotal = computed(() => unpaidDocuments.value.reduce((sum, document) => sum + document.balanceDue, 0))
 
@@ -296,51 +293,6 @@ function printReport() {
               Aucun mouvement enregistré ce jour.
             </p>
           </section>
-
-          <details class="report-section">
-            <summary class="cursor-pointer text-sm font-semibold text-toned">
-              Ventes facturées par catégorie
-            </summary>
-            <div class="mt-3">
-              <div class="report-section-heading">
-                <h2 id="category-title">
-                  Ventes facturées par catégorie
-                </h2>
-              </div>
-              <p class="report-note">
-                Factures émises ce jour, réglées ou non, moins les réductions commerciales enregistrées ce jour.
-              </p>
-              <table v-if="categories.length" class="report-table">
-                <thead>
-                  <tr>
-                    <th scope="col">
-                      Catégorie
-                    </th>
-                    <th scope="col" class="amount">
-                      Montant TTC CHF
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="item in categories" :key="item.category || 'uncategorized'">
-                    <th scope="row">
-                      {{ item.category ? lineCategoryLabels[item.category] : 'Sans catégorie' }}
-                    </th>
-                    <td class="amount">
-                      {{ amount(item.total) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-              <div v-if="categories.length" class="report-subtotal">
-                <span>Net commercial TTC</span>
-                <strong>{{ formatCurrency(categoryTotal) }}</strong>
-              </div>
-              <p v-else class="report-empty">
-                Aucune répartition disponible.
-              </p>
-            </div>
-          </details>
 
           <section class="report-section report-unpaid" aria-labelledby="unpaid-title">
             <template v-if="unpaidDocuments.length">
