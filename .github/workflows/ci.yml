@@ -30,20 +30,18 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
 
-      - name: Set up Node.js
+      - name: Set up pnpm cache
         uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
           cache: pnpm
-
-      - name: Verify toolchain
-        run: |
-          node --version
-          pnpm --version
-          test "$(pnpm --version)" = "12.28.0"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Verify toolchain
+        run: |
+          pnpm exec node -e "const spec = require('./package.json').devDependencies.node; require('node:assert/strict').equal('runtime:' + process.versions.node, spec)"
+          test "$(pnpm --version)" = "12.28.0"
 
       - name: Run quality gate
         run: pnpm run check
@@ -61,10 +59,9 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
 
-      - name: Set up Node.js
+      - name: Set up pnpm cache
         uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
