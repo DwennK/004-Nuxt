@@ -22,6 +22,7 @@ function evaluate(source: string, environment: Record<string, unknown>, result: 
 
 function loadNuxtSource(path: string, environment: Record<string, unknown>, result: string) {
   const source = readFileSync(join(nuxtRoot, path), 'utf8')
+    .replace(/^import \{ \$fetch as ([\w$]+) \} from "#build\/fetch";$/gm, 'const $1 = testFetch;')
     .replace(/^import .*;\n/gm, '')
     .replace(/^export \{.*\};?$/gm, '')
     .replaceAll('import.meta.client', 'true')
@@ -78,7 +79,7 @@ async function runtime() {
     routeTypedFetch: false,
     fetchDefaults: {},
     isPlainObject: (value: unknown) => Object.prototype.toString.call(value) === '[object Object]',
-    $fetch: async (url: string, options: FetchOptions) => {
+    testFetch: async (url: string, options: FetchOptions) => {
       const call = { url, query: JSON.parse(JSON.stringify(options.query)), aborted: false }
       calls.push(call)
       options.signal.addEventListener('abort', () => {
