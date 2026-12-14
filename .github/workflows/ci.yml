@@ -41,7 +41,7 @@ jobs:
       - name: Verify toolchain
         run: |
           pnpm exec node -e "const spec = require('./package.json').devDependencies.node; require('node:assert/strict').equal('runtime:' + process.versions.node, spec)"
-          test "$(pnpm --version)" = "12.28.0"
+          test "$(pnpm --version)" = "12.29.0"
 
       - name: Run quality gate
         run: pnpm run check
