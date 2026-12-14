@@ -1,4 +1,5 @@
 import type { SavDetails } from '../../shared/types/sav'
+import type { SmartphoneTradeIn } from '../../shared/types/smartphones'
 import { sql } from 'drizzle-orm'
 import { type AnySQLiteColumn, index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { sentMailStatuses } from '../../shared/constants/email'
@@ -350,6 +351,7 @@ export const smartphoneStocks = sqliteTable('smartphone_stocks', {
   sku: text('sku'),
   capacity: text('capacity').notNull(),
   supplier: text('supplier'),
+  tradeIn: text('trade_in_json', { mode: 'json' }).$type<SmartphoneTradeIn>(),
   stockedAt: text('stocked_at').notNull(),
   sold: integer('sold', { mode: 'boolean' }).notNull().default(false)
 }, table => ({

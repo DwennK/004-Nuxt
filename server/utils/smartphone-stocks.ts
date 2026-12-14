@@ -118,6 +118,7 @@ function mapSmartphoneStock(row: SmartphoneStockRow): SmartphoneStock {
     sku: row.sku || '',
     capacity: row.capacity,
     supplier: row.supplier || '',
+    tradeIn: row.tradeIn ?? undefined,
     stockedAt: row.stockedAt,
     sold: row.sold
   }
@@ -177,6 +178,9 @@ async function bootstrapSmartphoneStocksTable() {
   if (!columnNames.has('supplier')) {
     await client.execute('ALTER TABLE smartphone_stocks ADD COLUMN supplier TEXT')
   }
+  if (!columnNames.has('trade_in_json')) {
+    await client.execute('ALTER TABLE smartphone_stocks ADD COLUMN trade_in_json TEXT')
+  }
 
   const imeiColumn = columnMap.get('imei')
   const skuColumn = columnMap.get('sku')
@@ -192,12 +196,13 @@ async function bootstrapSmartphoneStocksTable() {
           sku TEXT UNIQUE,
           capacity TEXT NOT NULL,
           supplier TEXT,
+          trade_in_json TEXT,
           stocked_at TEXT NOT NULL,
           sold INTEGER NOT NULL DEFAULT 0
         )
       `,
       `
-        INSERT INTO smartphone_stocks_migrated (id, model, imei, sku, capacity, supplier, stocked_at, sold)
+        INSERT INTO smartphone_stocks_migrated (id, model, imei, sku, capacity, supplier, trade_in_json, stocked_at, sold)
         SELECT
           id,
           model,
@@ -213,6 +218,7 @@ async function bootstrapSmartphoneStocksTable() {
           END,
           capacity,
           supplier,
+          trade_in_json,
           stocked_at,
           sold
         FROM smartphone_stocks
@@ -337,6 +343,7 @@ export async function createSmartphoneStock(input: Omit<SmartphoneStock, 'id'>) 
     sku: normalizeOptionalText(input.sku),
     capacity: input.capacity,
     supplier: normalizeOptionalText(input.supplier),
+    tradeIn: input.tradeIn,
     stockedAt: input.stockedAt,
     sold: input.sold
   }).returning().catch(handleStockWriteError)
@@ -364,6 +371,7 @@ export async function updateSmartphoneStock(input: z.output<typeof updateSmartph
       sku: input.sku === undefined ? undefined : normalizeOptionalText(input.sku),
       capacity: input.capacity,
       supplier: input.supplier === undefined ? undefined : normalizeOptionalText(input.supplier),
+      tradeIn: input.tradeIn,
       stockedAt: input.stockedAt,
       sold: input.sold
     })

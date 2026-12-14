@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import type * as z from 'zod'
-import { smartphoneSuppliers } from '~~/shared/constants/smartphones'
-import { smartphoneStockFormSchema as schema } from '~~/shared/validation/smartphones'
+import { smartphoneSuppliers, tradeInConditions } from '~~/shared/constants/smartphones'
+import { smartphoneStockFormSchema as schema, smartphoneTradeInSchema } from '~~/shared/validation/smartphones'
 import type { FormSubmitEvent } from '@nuxt/ui'
-import { formatSmartphoneIdentifier, normalizeSmartphoneIdentifier } from '~~/shared/utils/smartphones'
-import { getImeiWarning, isValidImei } from '~~/shared/utils/pos'
+import { formatSmartphoneIdentifier, normalizeSmartphoneIdentifier, tradeInOfferCents } from '~~/shared/utils/smartphones'
+import { formatCurrency, getImeiWarning, isValidImei } from '~~/shared/utils/pos'
 import type { SmartphoneImeiLookup } from '~~/shared/types/smartphones'
 import type { SmartphoneStock } from '~/types'
 import { getRequestErrorMessage } from '~/utils/request-error'
 
 const props = withDefaults(defineProps<{
   item?: SmartphoneStock | null
-  mode?: 'create' | 'edit'
+  mode?: 'create' | 'edit' | 'trade-in'
   showTrigger?: boolean
 }>(), {
   item: null,
@@ -34,6 +34,37 @@ const state = reactive<Schema>({
 })
 
 const isEditing = computed(() => props.mode === 'edit')
+const isTradeIn = computed(() => props.mode === 'trade-in' || !!props.item?.tradeIn)
+const buybackUrl = 'https://www.swisscom.ch/omni-buyback/?lang=fr'
+const accepted = ref(false)
+const conditions = [...tradeInConditions]
+const condition = ref<typeof tradeInConditions[number]>()
+const notes = ref('')
+const readyForSale = ref(false)
+const estimate = ref<number | null>(null)
+const deduction = ref<number | null>(0)
+const resale = ref<number | null>(null)
+const tradeIn = computed(() => ({
+  condition: condition.value,
+  notes: notes.value,
+  estimateCents: Math.round((estimate.value ?? 0) * 100),
+  deductionCents: Math.round((deduction.value ?? 0) * 100),
+  resaleCents: resale.value == null ? null : Math.round(resale.value * 100),
+  readyForSale: readyForSale.value
+}))
+const offer = computed(() => tradeInOfferCents(tradeIn.value.estimateCents, tradeIn.value.deductionCents))
+const validOffer = computed(() => smartphoneTradeInSchema.safeParse(tradeIn.value).success)
+watch([offer, condition, () => state.imei, () => state.model, () => state.capacity], () => {
+  accepted.value = false
+})
+
+function validateTradeIn() {
+  if (isTradeIn.value && !normalizeSmartphoneIdentifier(state.imei)) {
+    return [{ name: 'imei', message: 'Indiquez l’IMEI ou le numéro de série.' }]
+  }
+  return []
+}
+
 const imeiWarning = computed(() => /^\d+$/.test(normalizeSmartphoneIdentifier(state.imei)) ? getImeiWarning(state.imei) : null)
 const lookupPending = ref(false)
 const lookupResult = ref<SmartphoneImeiLookup | null>(null)
@@ -106,6 +137,7 @@ onBeforeUnmount(cancelLookup)
 
 watch(() => open.value, (value) => {
   cancelLookup()
+  accepted.value = false
   automaticModel = null
   modelVersion += 1
   if (!value) {
@@ -117,6 +149,13 @@ watch(() => open.value, (value) => {
   state.capacity = props.item?.capacity || ''
   state.stockedAt = props.item?.stockedAt || new Date().toISOString().slice(0, 10)
   state.supplier = schema.shape.supplier.parse(props.item?.supplier || '')
+  const saved = props.item?.tradeIn
+  condition.value = saved?.condition
+  notes.value = saved?.notes ?? ''
+  estimate.value = saved ? saved.estimateCents / 100 : null
+  deduction.value = saved ? saved.deductionCents / 100 : 0
+  resale.value = saved?.resaleCents ? saved.resaleCents / 100 : null
+  readyForSale.value = saved?.readyForSale ?? false
 })
 
 function handleImeiInput(value: string | number) {
@@ -135,9 +174,11 @@ function handleImeiInput(value: string | number) {
 }
 
 async function onSubmit(event: FormSubmitEvent<Schema>) {
+  if (isTradeIn.value && (!validOffer.value || (!isEditing.value && !accepted.value))) return
   try {
     const payload = {
       ...event.data,
+      tradeIn: isTradeIn.value ? smartphoneTradeInSchema.parse(tradeIn.value) : undefined,
       imei: normalizeSmartphoneIdentifier(event.data.imei) || ''
     }
 
@@ -189,27 +230,37 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
 <template>
   <USlideover
     v-model:open="open"
-    :title="isEditing ? 'Modifier le smartphone' : 'Nouveau smartphone'"
-    :description="isEditing ? 'Mettre à jour une ligne du stock Microwest.' : 'Ajouter un smartphone reconditionné au stock Microwest.'"
+    :title="isTradeIn ? 'Reprise de smartphone' : isEditing ? 'Modifier le smartphone' : 'Nouveau smartphone'"
+    :description="isEditing ? 'Modifier la fiche du smartphone en stock.' : isTradeIn ? 'Calculez l’offre avant de confirmer l’entrée en stock.' : 'Ajouter un smartphone reconditionné au stock Microwest.'"
     side="right"
     :ui="{ content: 'max-w-xl' }"
   >
     <slot>
       <UButton
         v-if="props.showTrigger"
-        :label="isEditing ? 'Modifier' : 'Nouveau smartphone'"
-        :icon="isEditing ? 'i-lucide-pencil' : 'i-lucide-plus'"
-      />
+        :aria-label="isTradeIn ? 'Reprise' : isEditing ? 'Modifier' : 'Nouveau smartphone'"
+        :icon="isTradeIn ? 'i-lucide-repeat-2' : isEditing ? 'i-lucide-pencil' : 'i-lucide-plus'"
+        :variant="isTradeIn ? 'subtle' : 'solid'"
+      >
+        <span v-if="isTradeIn">Reprise</span>
+        <span v-else class="hidden sm:inline">{{ isEditing ? 'Modifier' : 'Nouveau smartphone' }}</span>
+      </UButton>
     </slot>
 
     <template #body>
       <UForm
         :schema="schema"
+        :validate="validateTradeIn"
         :state="state"
-        class="space-y-4"
+        class="grid grid-cols-2 gap-4"
         @submit="onSubmit"
       >
-        <UFormField label="IMEI / N° de série" name="imei">
+        <UFormField
+          label="IMEI / N° de série"
+          name="imei"
+          class="col-span-2"
+          :required="isTradeIn"
+        >
           <div class="space-y-1">
             <div class="flex items-center gap-2">
               <UInput
@@ -266,11 +317,19 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
           />
         </UFormField>
 
-        <UFormField label="Fournisseur" name="supplier">
+        <UFormField v-if="!isTradeIn" label="Fournisseur" name="supplier">
           <USelect
             v-model="state.supplier"
             :items="supplierItems"
             placeholder="Choisir un fournisseur"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField v-else label="État de l’appareil" required>
+          <USelect
+            v-model="condition"
+            :items="conditions"
+            placeholder="Choisir l’état"
             class="w-full"
           />
         </UFormField>
@@ -284,7 +343,93 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
           />
         </UFormField>
 
-        <div class="flex justify-end gap-2">
+        <template v-if="isTradeIn">
+          <UFormField label="Défauts et travaux à prévoir" class="col-span-2">
+            <UTextarea
+              v-model="notes"
+              :rows="2"
+              :maxlength="1000"
+              placeholder="Ex. Batterie à remplacer, dos rayé"
+              class="w-full"
+            />
+          </UFormField>
+
+          <div class="col-span-2 space-y-3 border-y border-default py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-semibold text-highlighted">
+                Offre de reprise
+              </h3>
+              <UButton
+                :to="buybackUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                label="Swisscom Buyback"
+                trailing-icon="i-lucide-external-link"
+                variant="subtle"
+                size="sm"
+              />
+            </div>
+            <p class="text-xs text-muted">
+              Saisissez votre estimation ou recopiez le montant proposé par Swisscom sans valider de vente sur leur site.
+            </p>
+            <div class="grid grid-cols-2 gap-4">
+              <UFormField label="Estimation (CHF)" required>
+                <PosMoneyInput
+                  v-model="estimate"
+                  :min="0"
+                  :max="999999.99"
+                  :step="0.01"
+                  :increment="false"
+                  :decrement="false"
+                  placeholder="0.00"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Déduction (CHF)">
+                <PosMoneyInput
+                  v-model="deduction"
+                  :min="0"
+                  :max="999999.99"
+                  :step="0.01"
+                  :increment="false"
+                  :decrement="false"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <p v-if="estimate && offer <= 0" class="text-sm text-error">
+              La déduction doit être inférieure à l’estimation.
+            </p>
+            <div class="flex items-center justify-between rounded-lg bg-elevated px-3 py-2" aria-live="polite">
+              <span class="text-sm font-medium">Offre Microwest</span>
+              <strong class="text-xl tabular-nums text-highlighted">{{ offer > 0 ? formatCurrency(offer) : '—' }}</strong>
+            </div>
+          </div>
+          <UFormField label="Prix de revente (CHF)">
+            <PosMoneyInput
+              v-model="resale"
+              :min="0"
+              :max="999999.99"
+              :step="0.01"
+              :increment="false"
+              :decrement="false"
+              placeholder="À définir"
+              class="w-full"
+            />
+            <p v-if="resale === 0" class="text-xs text-error">
+              Indiquez un prix positif ou laissez ce champ vide.
+            </p>
+          </UFormField>
+          <USwitch v-model="readyForSale" label="Prêt à vendre" class="self-center" />
+          <UCheckbox
+            v-if="!isEditing"
+            v-model="accepted"
+            :disabled="!validOffer"
+            class="col-span-2"
+            label="Le client a accepté l’offre et remis l’appareil."
+          />
+        </template>
+        <div class="col-span-2 flex justify-end gap-2">
           <UButton
             label="Annuler"
             color="neutral"
@@ -292,7 +437,8 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
             @click="open = false"
           />
           <UButton
-            :label="isEditing ? 'Enregistrer' : 'Créer'"
+            :label="isEditing ? 'Enregistrer' : isTradeIn ? 'Ajouter au stock' : 'Créer'"
+            :disabled="isTradeIn && (!validOffer || (!isEditing && !accepted))"
             color="primary"
             variant="solid"
             type="submit"

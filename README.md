@@ -92,6 +92,19 @@ Important product rules:
 - payments are tracked separately from documents
 - financial creation routes require an `Idempotency-Key` to prevent duplicate documents and payments on retry; see [API contracts](./docs/api-contracts.md)
 
+### Smartphone trade-ins
+
+Apply `20261214150810_smartphone_trade_in` before deploying. It adds a nullable
+`trade_in_json` column to `smartphone_stocks`. Existing stock entries are unchanged.
+
+In **Liste IMEI → Reprise**, enter a reference estimate manually or consult
+[Swisscom Buyback](https://www.swisscom.ch/omni-buyback/?lang=fr) and copy the
+amount. The calculator loads on demand and receives no POS fields. The offer
+equals the estimate less the operator's deduction, both in integer cents.
+Confirm acceptance and handover before adding the device to stock. Reopen
+the row to update the resale price and readiness. This creates no payment,
+invoice or sale to Swisscom.
+
 ### Collecting a Document Balance
 
 The document's **Lignes** tab includes a compact payment bar: payment actions on the left, with the subtotal excluding VAT, VAT and remaining balance on the right. On desktop, the buttons and amounts share one row; smaller screens allow them to wrap.

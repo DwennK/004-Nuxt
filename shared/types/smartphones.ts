@@ -1,3 +1,14 @@
+import type { tradeInConditions } from '../constants/smartphones'
+
+export interface SmartphoneTradeIn {
+  condition: typeof tradeInConditions[number]
+  notes: string
+  estimateCents: number
+  deductionCents: number
+  resaleCents: number | null
+  readyForSale: boolean
+}
+
 export interface SmartphoneStock {
   id: number
   model: string
@@ -8,6 +19,7 @@ export interface SmartphoneStock {
   supplier: string
   stockedAt: string
   sold: boolean
+  tradeIn?: SmartphoneTradeIn
 }
 
 export type SmartphoneImeiLookup

@@ -1,6 +1,10 @@
 import { formatImei } from './pos'
 import { foldSearchText } from './search'
 
+export function tradeInOfferCents(estimateCents: number, deductionCents: number) {
+  return estimateCents - deductionCents
+}
+
 // The legacy `imei` stock column also holds serial numbers for Wi-Fi devices.
 export function normalizeSmartphoneIdentifier(value: string | null | undefined) {
   return (value || '').replace(/\s+/g, '').toUpperCase()

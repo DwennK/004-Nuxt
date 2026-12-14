@@ -83,6 +83,7 @@ describe('smartphone lists use server pages without changing table results', () 
       }]
     }).flat(), 'write')
     await client.executeMultiple(readFileSync(new URL('../../drizzle/20260924150245_smartphone_stock_supplier/migration.sql', import.meta.url), 'utf8'))
+    await client.executeMultiple(readFileSync(new URL('../../drizzle/20261214150810_smartphone_trade_in/migration.sql', import.meta.url), 'utf8'))
     context.queries = []
     context.db = drizzle({
       client,
@@ -92,6 +93,25 @@ describe('smartphone lists use server pages without changing table results', () 
   })
 
   afterEach(() => client.close())
+
+  it('keeps accepted trade-ins through stock edits and validates the offer in cents', async () => {
+    const tradeIn = {
+      condition: 'Usé', notes: 'Batterie', estimateCents: 21050, deductionCents: 3500,
+      resaleCents: null, readyForSale: false
+    }
+    const input = { model: 'iPhone 13', imei: '490154203237518', capacity: '128 Go', stockedAt: '2026-12-14', tradeIn }
+    expect(smartphoneStockSchema.safeParse({ ...input, imei: ' ' }).success).toBe(false)
+    for (const deductionCents of [-1, 0.9, 21050, 22000]) {
+      expect(smartphoneStockSchema.safeParse({ ...input, tradeIn: { ...tradeIn, deductionCents } }).success).toBe(false)
+    }
+    const created = await createSmartphoneStock(smartphoneStockSchema.parse(input))
+    expect(created.tradeIn).toEqual(tradeIn)
+    const edited = await updateSmartphoneStock(updateSmartphoneStockSchema.parse({ ...created, tradeIn: undefined }))
+    expect(edited.tradeIn).toEqual(tradeIn)
+    const ready = { ...tradeIn, readyForSale: true, resaleCents: 29900 }
+    await updateSmartphoneStock(updateSmartphoneStockSchema.parse({ ...edited, tradeIn: ready }))
+    expect((await listSmartphoneStocksPage(stockQuery({ search: input.imei }))).items[0]?.tradeIn).toEqual(ready)
+  })
 
   it('adds the supplier without changing legacy records, then persists creation and editing', async () => {
     const legacy = (await listSmartphoneStocks())[0]!

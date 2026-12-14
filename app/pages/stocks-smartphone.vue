@@ -4,6 +4,7 @@ import type { Row } from '@tanstack/table-core'
 import { format, isValid, parseISO } from 'date-fns'
 import { upperFirst } from 'scule'
 import { formatSmartphoneIdentifier, matchesSmartphoneStock } from '~~/shared/utils/smartphones'
+import { formatCurrency } from '~~/shared/utils/pos'
 import type { SmartphoneStock } from '~/types'
 
 type SmartphoneTableInstance = {
@@ -174,8 +175,18 @@ const columns: TableColumn<SmartphoneStock>[] = [
   },
   {
     accessorKey: 'supplier',
-    header: 'Fournisseur',
-    cell: ({ row }) => row.original.supplier || '—'
+    header: 'Provenance',
+    cell: ({ row }) => {
+      const { tradeIn, supplier } = row.original
+      if (!tradeIn) return supplier || '—'
+      return h('div', [
+        h('p', `Reprise · ${tradeIn.condition}`),
+        h('p', { class: tradeIn.readyForSale ? 'text-xs text-success' : 'text-xs text-warning' }, [
+          tradeIn.readyForSale ? 'Prêt à vendre' : 'À préparer',
+          tradeIn.resaleCents ? ` · ${formatCurrency(tradeIn.resaleCents)}` : ''
+        ])
+      ])
+    }
   },
   {
     accessorKey: 'stockedAt',
@@ -223,6 +234,7 @@ function handleImeiScan(value: string) {
         </template>
 
         <template #right>
+          <SmartphonesFormModal mode="trade-in" />
           <SmartphonesFormModal />
           <SmartphonesFormModal
             v-model:open="editModalOpen"
@@ -283,7 +295,7 @@ function handleImeiScan(value: string) {
                     model: 'Modèle',
                     imei: 'IMEI / N° de série',
                     capacity: 'Capacité',
-                    supplier: 'Fournisseur',
+                    supplier: 'Provenance',
                     stockedAt: 'Entrée en stock'
                   } as Record<string, string>)[column.id] || upperFirst(column.id),
                   type: 'checkbox' as const,

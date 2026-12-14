@@ -1,0 +1,1 @@
+ALTER TABLE `smartphone_stocks` ADD `trade_in_json` text;
